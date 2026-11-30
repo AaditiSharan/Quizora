@@ -141,18 +141,20 @@ def test_pdf_upload_lists_and_generates_from_uploaded_document():
         )
         assert upload.status_code == 202
         ingestion = completed_job(client, upload, headers)["result"]
-        documents = client.get("/documents", headers=headers).json()
+        documents = client.get("/documents", headers=headers).json()["items"]
         selected = next(document for document in documents if document["id"] == ingestion["document_id"])
         assert selected["name"] == "media-access.pdf"
         quiz_response = client.post("/jobs/generation", headers=headers, json={
             "document_id": selected["id"],
             "prompt": "Generate questions about access methods",
             "item_count": 4,
+            "difficulty": "medium",
         })
         quiz = completed_job(client, quiz_response, headers)["result"]
         assert quiz["document_id"] == selected["id"]
         assert quiz["document_name"] == selected["name"]
         assert quiz["questions"]
+        assert all(question["difficulty"] == "medium" for question in quiz["questions"])
         assert all(question["evidence"]["document_id"] == selected["id"] for question in quiz["questions"])
 
 
