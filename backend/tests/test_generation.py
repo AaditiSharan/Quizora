@@ -23,9 +23,6 @@ DATA_COMMUNICATIONS_PASSAGE = (
     "A network controller uses polling to decide which station may transmit next. "
     "ALOHA uses random access to send frames over a shared channel."
 )
-NETWORK_ELEMENTS_ANSWER = (
-    "Transmit time, Response Time, Number of users, type of transmission medium, hardware, software"
-)
 
 
 def test_pdf_cleaning_removes_headers_footers_and_fragments_and_keeps_pages():
@@ -86,7 +83,6 @@ def test_saved_data_communications_pdf_and_legacy_bad_questions():
         for item in provider.generate(GenerationInput(
             prompt="Create data communications questions",
             context=[passage],
-            distractor_context=passages,
             item_count=10,
         ))["questions"]
     ]
@@ -119,74 +115,6 @@ def test_saved_data_communications_pdf_and_legacy_bad_questions():
             evidence=[question.evidence.text],
             source=question.evidence,
         )).verified
-
-
-def test_network_elements_depends_on_generates_three_distinct_grounded_distractors():
-    source_texts = [
-        "Depends on Network Elements- " + NETWORK_ELEMENTS_ANSWER + ".",
-        "The term telecommunication means communication at a distance.",
-        "The word data refers to information presented in whatever form is agreed upon by the parties creating and using the data.",
-        "A protocol is synonymous with rule. It consists of a set of rules that govern data communications.",
-    ]
-    passages = []
-    start_char = 0
-    for text in source_texts:
-        passages.append(SourcePassage(
-            document_id="doc-1",
-            page_number=1,
-            start_char=start_char,
-            end_char=start_char + len(text),
-            text=text,
-        ))
-        start_char += len(text) + 1
-
-    provider = LocalProvider()
-    result = provider.generate(GenerationInput(
-        prompt="Create a question about Network Elements",
-        context=[passages[0]],
-        distractor_context=passages,
-        item_count=1,
-    ))
-
-    assert len(result["questions"]) == 1
-    question = MultipleChoiceQuestion.model_validate(result["questions"][0])
-    assert "Network Elements" in question.question
-    assert "complete set" in question.question
-    assert question.answer == NETWORK_ELEMENTS_ANSWER
-    assert len(question.options) == 4
-    assert len({option.casefold() for option in question.options}) == 4
-    assert question.options.count(question.answer) == 1
-
-    distractors = [option for option in question.options if option != question.answer]
-    assert len(distractors) == 3
-    assert all(option.strip() for option in distractors)
-    assert all(option != question.answer for option in distractors)
-    assert all(len(option.split(", ")) == len(NETWORK_ELEMENTS_ANSWER.split(", ")) for option in distractors)
-    correct_items = set(NETWORK_ELEMENTS_ANSWER.split(", "))
-    source_alternatives = {
-        "communication at a distance",
-        "information presented in an agreed form",
-        "rule",
-        "a set of rules",
-    }
-    for distractor in distractors:
-        distractor_items = set(distractor.split(", "))
-        assert len(correct_items - distractor_items) == 1
-        assert len(distractor_items - correct_items) == 1
-        assert distractor_items - correct_items <= source_alternatives
-
-    verification_results = [
-        provider.verify(VerificationInput(
-            question=question.question,
-            answer=option,
-            options=question.options,
-            evidence=[passage.text for passage in passages],
-            source=question.evidence,
-        ))
-        for option in question.options
-    ]
-    assert sum(result.verified for result in verification_results) == 1
-    assert verification_results[question.options.index(question.answer)].verified
 
 
 def test_local_generation_produces_four_option_source_verified_mcqs():

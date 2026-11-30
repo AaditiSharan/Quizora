@@ -395,8 +395,6 @@ def _question_for_fact(fact: ExtractedFact) -> str:
     if fact.relation == "can_be":
         return f"What can {subject} be?"
     if fact.relation == "depends_on":
-        if len(_comma_separated_items(fact.answer)) > 1:
-            return f"Which complete set of factors is listed by the passage as dependencies of {subject}?"
         return f"What does {subject} depend on?"
     return f"Which description does the passage give for {subject}?"
 
@@ -419,83 +417,7 @@ def _question_difficulty(relation: str) -> str:
     return "medium"
 
 
-def _comma_separated_items(value: str) -> list[str]:
-    items = [item.strip() for item in value.split(",")]
-    return items if len(items) > 1 and all(items) else []
-
-
-def _depends_on_distractors(fact: ExtractedFact, facts: list[ExtractedFact]) -> list[str]:
-    answer_items = _comma_separated_items(fact.answer)
-    if not answer_items:
-        distractors: list[str] = []
-        seen: set[str] = set()
-        for item in facts:
-            candidate = item.answer.strip(" ,.")
-            candidate_key = candidate.casefold()
-            if (
-                item.relation == fact.relation
-                and candidate
-                and candidate_key != fact.answer.casefold()
-                and candidate_key not in seen
-            ):
-                distractors.append(candidate)
-                seen.add(candidate_key)
-        return distractors
-
-    answer_item_keys = {item.casefold() for item in answer_items}
-    list_distractors: list[str] = []
-    replacement_terms: list[str] = []
-    seen_lists: set[str] = set()
-    seen_terms: set[str] = set()
-    for item in facts:
-        if item.answer.casefold() == fact.answer.casefold():
-            continue
-        alternative_items = _comma_separated_items(item.answer)
-        if alternative_items:
-            candidate = item.answer.strip(" ,.")
-            candidate_key = candidate.casefold()
-            if (
-                answer_item_keys.isdisjoint(value.casefold() for value in alternative_items)
-                and candidate_key not in seen_lists
-            ):
-                list_distractors.append(candidate)
-                seen_lists.add(candidate_key)
-            continue
-        candidate = item.answer.strip(" ,.")
-        candidate_key = candidate.casefold()
-        if (
-            candidate
-            and candidate_key not in answer_item_keys
-            and candidate_key not in seen_terms
-            and not any(
-                candidate_key in answer_item.casefold()
-                or answer_item.casefold() in candidate_key
-                for answer_item in answer_items
-            )
-        ):
-            replacement_terms.append(candidate)
-            seen_terms.add(candidate_key)
-
-    distractors = list_distractors[:3]
-    if len(distractors) == 3:
-        return distractors
-    for index, alternative in enumerate(replacement_terms):
-        wrong_items = answer_items.copy()
-        wrong_items[-1 - index % len(wrong_items)] = alternative
-        candidate = ", ".join(wrong_items)
-        if candidate.casefold() != fact.answer.casefold() and candidate.casefold() not in {
-            value.casefold() for value in distractors
-        }:
-            distractors.append(candidate)
-        if len(distractors) == 3:
-            break
-    return distractors
-
-
 def _distractors_for_fact(fact: ExtractedFact, facts: list[ExtractedFact], passage: str) -> list[str]:
-    if fact.relation == "depends_on":
-        return _depends_on_distractors(fact, facts)
-
     candidates = [
         item.answer for item in facts
         if item.relation == fact.relation and item.answer.casefold() != fact.answer.casefold()
