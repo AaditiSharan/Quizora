@@ -184,7 +184,7 @@ def create_generation(body: GenerationJobCreate, background_tasks: BackgroundTas
         "document_id": document.id,
         "document_name": document.name,
         "prompt": body.prompt, "item_count": body.item_count,
-        "difficulty": body.difficulty,
+        "token_cost": max(1, len(body.prompt) // 4),
     })
 
 

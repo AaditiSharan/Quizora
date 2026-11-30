@@ -3,23 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f7f9fa" />
+    <meta name="theme-color" content="#f6f7fb" />
     <meta name="description" content="Turn your study notes into better questions with Quizora." />
     <title>Quizora — Learn with clarity</title>
-    <style>
-      :root { background: #f7f9fa; color-scheme: light; }
-      :root[data-theme='dark'] { background: #131B2B; color-scheme: dark; }
-      :root[data-theme='dark'] body { background: #131B2B; color: #FFFFFF; }
-    </style>
-    <script>
-      try {
-        const theme = localStorage.getItem('quizora-theme') === 'dark' ? 'dark' : 'light';
-        document.documentElement.dataset.theme = theme;
-        document.documentElement.style.colorScheme = theme;
-      } catch (error) {
-        console.error('Quizora theme preference could not be restored.', error);
-      }
-    </script>
   </head>
   <body>
     <div id="root"></div>
