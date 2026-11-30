@@ -16,7 +16,6 @@ class JobCreate(BaseModel):
     quiz_id: str | None = None
     question: str | None = Field(default=None, max_length=4_000)
     answer: str | None = Field(default=None, max_length=20_000)
-    token_cost: int = Field(default=1, ge=0, le=100_000)
     item_count: int = Field(default=20, ge=1, le=1000)
 
 
@@ -26,19 +25,28 @@ class IngestionJobCreate(BaseModel):
 
 
 class GenerationJobCreate(BaseModel):
+    document_id: str = Field(min_length=1, max_length=36)
     prompt: str = Field(min_length=1, max_length=4_000)
     item_count: int = Field(default=5, ge=1, le=100)
     document_id: str | None = Field(default=None, max_length=36)
+    difficulty: Literal["easy", "medium", "hard", "mixed"] = "mixed"
 
 
 class VerificationJobCreate(BaseModel):
+    document_id: str = Field(min_length=1, max_length=36)
     question: str = Field(min_length=1, max_length=4_000)
     answer: str = Field(min_length=1, max_length=20_000)
 
 
 class BenchmarkJobCreate(BaseModel):
     item_count: int = Field(default=20, ge=1, le=1000)
-    token_cost: int = Field(default=0, ge=0, le=100_000)
+
+
+class DocumentResponse(BaseModel):
+    id: str
+    name: str
+    created_at: datetime
+    character_count: int
 
 
 class IngestionInput(BaseModel):
@@ -88,7 +96,7 @@ class SourceEvidence(BaseModel):
 
 
 class SourcePassage(SourceEvidence):
-    pass
+    section_heading: str | None = None
 
 
 class MultipleChoiceQuestion(BaseModel):
@@ -99,6 +107,7 @@ class MultipleChoiceQuestion(BaseModel):
     answer: str = Field(min_length=1, max_length=300)
     explanation: str = Field(min_length=12, max_length=1000)
     difficulty: Literal["easy", "medium", "hard"]
+    question_type: Literal["definition", "concept", "comparison", "application", "relationship"] = "concept"
     evidence: SourceEvidence
 
     @field_validator("options")
@@ -145,9 +154,11 @@ MCQ_SYSTEM_PROMPT = (
 class GenerationInput(BaseModel):
     prompt: str
     context: list[SourcePassage] = Field(default_factory=list)
+    distractor_context: list[SourcePassage] = Field(default_factory=list)
     item_count: int = Field(default=5, ge=1, le=100)
+    difficulty: Literal["easy", "medium", "hard", "mixed"] = "mixed"
+    repair_feedback: str | None = Field(default=None, max_length=4_000)
     system_prompt: str = Field(default=MCQ_SYSTEM_PROMPT, min_length=1, max_length=4000)
-    repair_feedback: str | None = None
 
 
 class JobResponse(BaseModel):
