@@ -206,8 +206,14 @@ def run_job(job_id: str) -> None:
             count = 0 if deduplicated else VECTOR_STORE.add(owner_id, document_id, source_passages(content))
             result = {"document_id": document_id, "deduplicated": deduplicated, "spans": count}
         elif kind == "generation":
-            ensure_indexed(owner_id)
-            retrieved = VECTOR_STORE.search(owner_id, payload.get("prompt", ""), top_k=20)
+            document_id = payload["document_id"]
+            ensure_indexed(owner_id, document_id)
+            retrieved = VECTOR_STORE.search(
+                owner_id,
+                payload.get("prompt", ""),
+                top_k=None,
+                document_id=document_id,
+            )
             passages = [SourcePassage.model_validate({key: value for key, value in item.items() if key != "score"}) for item in retrieved]
             result = _generate_verified(
                 payload.get("prompt", ""),
@@ -217,6 +223,8 @@ def run_job(job_id: str) -> None:
             )
             result["document_id"] = document_id
             result["document_name"] = payload["document_name"]
+            result["requested_count"] = payload.get("item_count", 5)
+            result["published_count"] = len(result["questions"])
         elif kind == "verification":
             document_id = payload["document_id"]
             ensure_indexed(owner_id, document_id)

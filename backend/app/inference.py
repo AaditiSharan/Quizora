@@ -291,7 +291,7 @@ RELATION_PATTERNS = (
         r"^(?P<subject>[^,;.!?]{2,70}?)\s+determines\s+(?P<answer>[^.;!?]+)", re.I,
     )),
     ("involves", re.compile(
-        r"^(?P<subject>[^,;.!?]{2,70}?)\s+involves\s+(?P<answer>[^.;!?]+)", re.I,
+        r"^(?P<subject>[^,;.!?]{2,70}?)\s+(?:involves|includes|includes the following)\s+(?P<answer>[^.;!?]+)", re.I,
     )),
     ("consists_of", re.compile(
         r"^(?P<subject>[^,;.!?]{2,70}?)\s+consists of\s+(?P<answer>[^.;!?]+)", re.I,
@@ -299,11 +299,8 @@ RELATION_PATTERNS = (
     ("measured_by", re.compile(
         r"^(?P<subject>[^,;.!?]{2,70}?)\s+is measured in terms of\s+(?P<answer>[^.;!?]+)", re.I,
     )),
-    ("is_defined_as", re.compile(
-        r"^(?P<subject>[^,;.!?]{2,70}?)\s+is\s+(?P<answer>(?:a|an|the)\s+[^.;!?]+)", re.I,
-    )),
-    ("are_defined_as", re.compile(
-        r"^(?P<subject>[^,;.!?]{2,70}?)\s+are\s+(?P<answer>(?:a|an|the)\s+[^.;!?]+)", re.I,
+    ("depends_on", re.compile(
+        r"^Depends on\s+(?P<subject>[^-]{2,70}?)-\s*(?P<answer>[^.;!?]+)", re.I,
     )),
 )
 TRAILING_CLAUSE = re.compile(r"\s+(?:to|for|because|which|that|when|while|via|such as)\s+.+$", re.I)
@@ -395,14 +392,10 @@ def _question_for_fact(fact: ExtractedFact) -> str:
         return f"What does {subject} involve?"
     if fact.relation == "consists_of":
         return f"What does {subject} consist of?"
-    if fact.relation == "measured_by":
-        return f"How is {subject} measured?"
-    if fact.relation == "is_defined_as":
-        noun = re.sub(r"^(?:a|an|the)\s+", "", subject, flags=re.I)
-        article = "an" if noun[:1].casefold() in "aeiou" else "a"
-        return f"What is {article} {noun}?"
-    if fact.relation == "are_defined_as":
-        return f"What are {subject}?"
+    if fact.relation == "can_be":
+        return f"What can {subject} be?"
+    if fact.relation == "depends_on":
+        return f"What does {subject} depend on?"
     return f"Which description does the passage give for {subject}?"
 
 
@@ -411,7 +404,7 @@ def _question_type(relation: str) -> str:
         return "definition"
     if relation in {"uses", "operates_at"}:
         return "application"
-    if relation in {"determines", "involves", "consists_of", "measured_by"}:
+    if relation in {"determines", "involves", "consists_of", "measured_by", "depends_on"}:
         return "relationship"
     return "concept"
 
@@ -419,7 +412,7 @@ def _question_type(relation: str) -> str:
 def _question_difficulty(relation: str) -> str:
     if relation in {"means", "refers_to", "synonymous_with", "is_defined_as", "are_defined_as"}:
         return "easy"
-    if relation in {"determines", "consists_of", "measured_by"}:
+    if relation in {"determines", "consists_of", "measured_by", "depends_on"}:
         return "hard"
     return "medium"
 
@@ -505,8 +498,8 @@ class LocalProvider(LLMProvider):
                     "involves": "involves",
                     "consists_of": "consists of",
                     "measured_by": "is measured in terms of",
-                    "is_defined_as": "is",
-                    "are_defined_as": "are",
+                    "can_be": "can be",
+                    "depends_on": "depends on",
                 }[fact.relation]
                 generated.append(MultipleChoiceQuestion(
                     question=question_text,

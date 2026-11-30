@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from .contracts import (
     BenchmarkJobCreate, GenerationJobCreate, IngestionJobCreate, JobPage,
-    JobResponse, VerificationJobCreate,
+    JobResponse, VerificationJobCreate, DocumentPage, DocumentSummary,
 )
 from .database import SessionLocal, initialize_database
 from .models import Document, Job
@@ -65,6 +65,7 @@ app = FastAPI(title="Quizora API", version="1.0.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1):\d+$",
     allow_methods=["*"],
     allow_headers=["Content-Type", "X-User-ID", "X-Admin-Key", "X-Request-ID"],
 )
@@ -207,30 +208,6 @@ def create_benchmark(body: BenchmarkJobCreate, background_tasks: BackgroundTasks
     return schedule_job(background_tasks, "benchmark", owner, {
         "item_count": body.item_count,
     })
-
-
-@app.get("/documents", response_model=list[DocumentResponse])
-def list_documents(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
-                   owner: str = Depends(owner_id), db: Session = Depends(get_db)):
-    documents = db.scalars(
-        select(Document)
-        .where(
-            Document.owner_id == owner,
-            func.lower(Document.name).like("%.pdf"),
-        )
-        .order_by(Document.created_at.desc())
-        .limit(limit)
-        .offset(offset)
-    ).all()
-    return [
-        DocumentResponse(
-            id=document.id,
-            name=document.name or "Untitled PDF",
-            created_at=document.created_at,
-            character_count=len(document.text),
-        )
-        for document in documents
-    ]
 
 
 @app.get("/jobs/{job_id}", response_model=JobResponse)

@@ -25,10 +25,10 @@ class IngestionJobCreate(BaseModel):
 
 
 class GenerationJobCreate(BaseModel):
-    document_id: str = Field(min_length=1, max_length=36)
     prompt: str = Field(min_length=1, max_length=4_000)
     item_count: int = Field(default=5, ge=1, le=100)
-    document_id: str | None = Field(default=None, max_length=36)
+    # Optional (from version 1) but still rejects empty strings (from version 2).
+    document_id: str | None = Field(default=None, min_length=1, max_length=36)
     difficulty: Literal["easy", "medium", "hard", "mixed"] = "mixed"
 
 
