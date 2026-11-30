@@ -8,7 +8,6 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:80}
       LLM_PROVIDER: ${LLM_PROVIDER:-mock}
       MAX_CONCURRENT_JOBS: ${MAX_CONCURRENT_JOBS:-2}
-      TOKEN_BUDGET_PER_USER: ${TOKEN_BUDGET_PER_USER:-10000}
     volumes:
       - quizora-data:/data
     depends_on:

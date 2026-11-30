@@ -16,11 +16,11 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from .contracts import (
-    BenchmarkJobCreate, GenerationJobCreate, IngestionJobCreate, JobPage,
-    JobResponse, VerificationJobCreate,
+    BenchmarkJobCreate, DocumentResponse, GenerationJobCreate, IngestionJobCreate,
+    JobPage, JobResponse, VerificationJobCreate,
 )
 from .database import SessionLocal, initialize_database
-from .models import Job
+from .models import Document, Job
 from .services import create_job, run_job
 from .settings import ADMIN_API_KEY, CORS_ORIGINS, MAX_CONCURRENT_JOBS
 from .inference import clean_pdf_pages
@@ -115,10 +115,7 @@ def to_response(job: Job) -> JobResponse:
 
 def schedule_job(background_tasks: BackgroundTasks, kind: Literal["ingestion", "generation", "verification", "benchmark"],
                  owner: str, payload: dict):
-    try:
-        job = create_job(kind, owner, payload)
-    except ValueError as exc:
-        raise HTTPException(429, str(exc)) from exc
+    job = create_job(kind, owner, payload)
     background_tasks.add_task(run_job_with_limit, job.id)
     return to_response(job)
 
@@ -142,7 +139,6 @@ def create_ingestion(body: IngestionJobCreate, background_tasks: BackgroundTasks
         raise HTTPException(422, "text must contain non-whitespace characters")
     return schedule_job(background_tasks, "ingestion", owner, {
         "text": body.text, "document_name": body.document_name,
-        "token_cost": max(1, len(body.text) // 4),
     })
 
 
@@ -168,34 +164,73 @@ async def upload_ingestion(
         raise HTTPException(422, "PDF contains no extractable text")
     return schedule_job(background_tasks, "ingestion", owner, {
         "text": text,
-        "document_name": file.filename,
-        "token_cost": max(1, len(text) // 4),
+        "document_name": file.filename.replace("\\", "/").rsplit("/", 1)[-1],
     })
 
 
 @app.post("/jobs/generation", response_model=JobResponse, status_code=202)
-def create_generation(body: GenerationJobCreate, background_tasks: BackgroundTasks, owner: str = Depends(owner_id)):
+def create_generation(body: GenerationJobCreate, background_tasks: BackgroundTasks, owner: str = Depends(owner_id),
+                      db: Session = Depends(get_db)):
     if not body.prompt.strip():
         raise HTTPException(422, "prompt must contain non-whitespace characters")
+    document = db.scalar(select(Document).where(
+        Document.id == body.document_id,
+        Document.owner_id == owner,
+    ))
+    if not document or not (document.name or "").lower().endswith(".pdf"):
+        raise HTTPException(404, "selected PDF not found")
     return schedule_job(background_tasks, "generation", owner, {
+        "document_id": document.id,
+        "document_name": document.name,
         "prompt": body.prompt, "item_count": body.item_count,
-        "token_cost": max(1, len(body.prompt) // 4),
+        "difficulty": body.difficulty,
     })
 
 
 @app.post("/jobs/verification", response_model=JobResponse, status_code=202)
-def create_verification(body: VerificationJobCreate, background_tasks: BackgroundTasks, owner: str = Depends(owner_id)):
+def create_verification(body: VerificationJobCreate, background_tasks: BackgroundTasks, owner: str = Depends(owner_id),
+                        db: Session = Depends(get_db)):
+    document = db.scalar(select(Document).where(
+        Document.id == body.document_id,
+        Document.owner_id == owner,
+    ))
+    if not document or not (document.name or "").lower().endswith(".pdf"):
+        raise HTTPException(404, "selected PDF not found")
     return schedule_job(background_tasks, "verification", owner, {
+        "document_id": document.id,
         "question": body.question, "answer": body.answer,
-        "token_cost": max(1, (len(body.question) + len(body.answer)) // 4),
     })
 
 
 @app.post("/jobs/benchmark", response_model=JobResponse, status_code=202)
 def create_benchmark(body: BenchmarkJobCreate, background_tasks: BackgroundTasks, owner: str = Depends(owner_id)):
     return schedule_job(background_tasks, "benchmark", owner, {
-        "item_count": body.item_count, "token_cost": body.token_cost,
+        "item_count": body.item_count,
     })
+
+
+@app.get("/documents", response_model=list[DocumentResponse])
+def list_documents(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+                   owner: str = Depends(owner_id), db: Session = Depends(get_db)):
+    documents = db.scalars(
+        select(Document)
+        .where(
+            Document.owner_id == owner,
+            func.lower(Document.name).like("%.pdf"),
+        )
+        .order_by(Document.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return [
+        DocumentResponse(
+            id=document.id,
+            name=document.name or "Untitled PDF",
+            created_at=document.created_at,
+            character_count=len(document.text),
+        )
+        for document in documents
+    ]
 
 
 @app.get("/jobs/{job_id}", response_model=JobResponse)

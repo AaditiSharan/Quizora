@@ -27,7 +27,8 @@ FINITE_VERB = re.compile(
     r"shall|should|was|were|will|would|means|mean|refers|refer|uses|use|used|employs|"
     r"implements|relies|operates|determines|determine|consists|governs|involves|includes|"
     r"connects|connected|transmits|transmit|transmitted|carries|carry|sends|send|receives|"
-    r"receive|allows|allow|requires|require|provides|provide|supports|support|defines|define)\b",
+    r"receive|allows|allow|requires|require|provides|provide|supports|support|defines|define|"
+    r"involves|involve|consists|consist|governs|govern|measures|measure)\b",
     re.I,
 )
 
@@ -43,7 +44,22 @@ def embed(text: str, dimensions: int = 256) -> np.ndarray:
     return vector / norm if norm else vector
 
 
-def _is_noise_line(line: str, repeated_lines: set[str]) -> bool:
+def _looks_like_heading(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped or len(stripped) >= 100 or SENTENCE_END.search(stripped):
+        return False
+    title_words = re.findall(r"[A-Za-z][A-Za-z'-]*", stripped)
+    if not title_words or len(title_words) > 12:
+        return False
+    stop_words = {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with"}
+    title_case = all(
+        word.isupper() or word[:1].isupper() or word.casefold() in stop_words
+        for word in title_words
+    )
+    return bool(HEADING_NUMBER.match(stripped) or stripped.isupper() or title_case)
+
+
+def _is_noise_line(line: str, repeated_lines: set[str], preserve_headings: bool = False) -> bool:
     stripped = line.strip()
     if not stripped or stripped.casefold() in repeated_lines or PAGE_NUMBER.fullmatch(stripped):
         return True
@@ -51,23 +67,16 @@ def _is_noise_line(line: str, repeated_lines: set[str]) -> bool:
         return True
     if re.match(r"^(?:chapter|section)\s+\d+\b", stripped, re.I):
         return True
-    if len(stripped) < 100 and not SENTENCE_END.search(stripped):
-        words = stripped.split()
-        title_words = re.findall(r"[A-Za-z][A-Za-z'-]*", stripped)
-        stop_words = {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with"}
-        title_case = bool(title_words) and all(
-            word.isupper() or word[:1].isupper() or word.casefold() in stop_words
-            for word in title_words
-        )
-        if HEADING_NUMBER.match(stripped) or (
-            len(words) <= 12
-            and (stripped.isupper() or title_case)
-        ):
-            return True
+    if _looks_like_heading(stripped):
+        return not preserve_headings
     return False
 
 
-def _clean_page(page: str, repeated_lines: set[str] | None = None) -> str:
+def _clean_page(
+    page: str,
+    repeated_lines: set[str] | None = None,
+    preserve_headings: bool = False,
+) -> str:
     repeated = repeated_lines or set()
     page = page.replace("\r\n", "\n").replace("\r", "\n")
     page = re.sub(r"(?<=\w)-\n(?=\w)", "", page)
@@ -76,13 +85,26 @@ def _clean_page(page: str, repeated_lines: set[str] | None = None) -> str:
         current = ""
         for raw_line in raw_paragraph.splitlines():
             line = raw_line.strip()
+            if (
+                not line
+                or line.casefold() in repeated
+                or PAGE_NUMBER.fullmatch(line)
+                or line.casefold() == "the end"
+            ):
+                continue
+            if preserve_headings and _looks_like_heading(line) and line.casefold() not in repeated:
+                if current:
+                    cleaned_paragraphs.append(re.sub(r"\s+", " ", current).strip())
+                    current = ""
+                cleaned_paragraphs.append(line)
+                continue
             is_bullet = bool(re.match(r"^(?:[\ufffd\u2013\u2014•●▪■◦*]|-)\s*", line))
             if is_bullet:
                 if current:
                     cleaned_paragraphs.append(re.sub(r"\s+", " ", current).strip())
                 line = re.sub(r"^(?:[\ufffd\u2013\u2014•●▪■◦*]|-)\s*", "", line).strip()
                 current = ""
-            if _is_noise_line(line, repeated):
+            if _is_noise_line(line, repeated, preserve_headings):
                 continue
             if current and SENTENCE_END.search(current):
                 cleaned_paragraphs.append(re.sub(r"\s+", " ", current).strip())
@@ -106,16 +128,20 @@ def clean_pdf_pages(pages: list[str]) -> str:
         for line in edge_lines:
             counts[line] = counts.get(line, 0) + 1
     repeated = {line for line, count in counts.items() if count > 1 and len(line) < 120}
-    return "\f".join(_clean_page(page, repeated) for page in normalized)
+    return "\f".join(_clean_page(page, repeated, preserve_headings=True) for page in normalized)
 
 
 def source_passages(text: str, max_chars: int = 700) -> list[SourcePassage]:
     passages: list[SourcePassage] = []
     for page_number, raw_page in enumerate(text.split("\f"), start=1):
-        page = _clean_page(raw_page)
+        page = _clean_page(raw_page, preserve_headings=True)
+        section_heading: str | None = None
         for paragraph in re.finditer(r"\S(?:.*?\S)?(?=\n\n|$)", page, re.S):
             body = paragraph.group()
             body_start = paragraph.start()
+            if _looks_like_heading(body):
+                section_heading = body
+                continue
             sentence_matches = list(re.finditer(r".+?(?:[.!?][\"')\]]?(?=\s|$)|$)", body))
             accepted: list[tuple[int, int]] = []
             for sentence in sentence_matches:
@@ -123,7 +149,7 @@ def source_passages(text: str, max_chars: int = 700) -> list[SourcePassage]:
                 if (
                     not value
                     or not SENTENCE_END.search(value)
-                    or len(WORD.findall(value)) < 5
+                    or len(WORD.findall(value)) < 4
                     or not FINITE_VERB.search(value)
                 ):
                     continue
@@ -138,6 +164,7 @@ def source_passages(text: str, max_chars: int = 700) -> list[SourcePassage]:
                         document_id="unassigned", page_number=page_number,
                         start_char=body_start + first, end_char=body_start + last,
                         text=body[first:last],
+                        section_heading=section_heading,
                     ))
                     batch = []
                 batch.append((start, end))
@@ -147,6 +174,7 @@ def source_passages(text: str, max_chars: int = 700) -> list[SourcePassage]:
                     document_id="unassigned", page_number=page_number,
                     start_char=body_start + first, end_char=body_start + last,
                     text=body[first:last],
+                    section_heading=section_heading,
                 ))
     return passages
 
@@ -160,7 +188,13 @@ class VectorStore(ABC):
     def add(self, owner_id: str, document_id: str, spans: list[SourcePassage] | list[str]) -> int: ...
 
     @abstractmethod
-    def search(self, owner_id: str, query: str, top_k: int = 5) -> list[dict[str, object]]: ...
+    def search(
+        self,
+        owner_id: str,
+        query: str,
+        top_k: int | None = 5,
+        document_id: str | None = None,
+    ) -> list[dict[str, object]]: ...
 
 
 class NumpyVectorStore(VectorStore):
@@ -195,17 +229,26 @@ class NumpyVectorStore(VectorStore):
         with self._lock:
             return (owner_id, document_id) in self._documents
 
-    def search(self, owner_id: str, query: str, top_k: int = 5) -> list[dict[str, object]]:
+    def search(
+        self,
+        owner_id: str,
+        query: str,
+        top_k: int | None = 5,
+        document_id: str | None = None,
+    ) -> list[dict[str, object]]:
         q = embed(query)
         with self._lock:
             rows = [
                 (passage, float(vector @ q))
-                for user, _, passage, vector in self._records if user == owner_id
+                for user, indexed_document_id, passage, vector in self._records
+                if user == owner_id and (document_id is None or indexed_document_id == document_id)
             ]
         rows.sort(key=lambda row: row[1], reverse=True)
+        if top_k is not None:
+            rows = rows[:top_k]
         return [
             {**passage.model_dump(), "score": score}
-            for passage, score in rows[:top_k]
+            for passage, score in rows
         ]
 
 
@@ -235,6 +278,15 @@ RELATION_PATTERNS = (
     )),
     ("determines", re.compile(
         r"^(?P<subject>[^,;.!?]{2,70}?)\s+determines\s+(?P<answer>[^.;!?]+)", re.I,
+    )),
+    ("involves", re.compile(
+        r"^(?P<subject>[^,;.!?]{2,70}?)\s+involves\s+(?P<answer>[^.;!?]+)", re.I,
+    )),
+    ("consists_of", re.compile(
+        r"^(?P<subject>[^,;.!?]{2,70}?)\s+consists of\s+(?P<answer>[^.;!?]+)", re.I,
+    )),
+    ("measured_by", re.compile(
+        r"^(?P<subject>[^,;.!?]{2,70}?)\s+is measured in terms of\s+(?P<answer>[^.;!?]+)", re.I,
     )),
     ("is_defined_as", re.compile(
         r"^(?P<subject>[^,;.!?]{2,70}?)\s+is\s+(?P<answer>(?:a|an|the)\s+[^.;!?]+)", re.I,
@@ -281,7 +333,10 @@ def extract_facts(passage: str) -> list[ExtractedFact]:
                 answer,
                 flags=re.I,
             )
-            if relation in {"uses", "operates_at", "means", "refers_to", "is_defined_as", "are_defined_as"}:
+            if relation in {
+                "uses", "operates_at", "means", "refers_to", "is_defined_as",
+                "are_defined_as", "involves", "consists_of",
+            }:
                 answer = TRAILING_CLAUSE.sub("", answer).strip(" ,.")
             answer = re.sub(r"\s+", " ", answer).strip(" ,.")
             if len(WORD.findall(subject)) > 8 or not (1 <= len(WORD.findall(answer)) <= 16):
@@ -304,6 +359,8 @@ def _network_distractors(relation: str, passage: str) -> list[str]:
 
 
 def _display_subject(subject: str) -> str:
+    if subject.casefold() == "data communications":
+        return "data communications"
     if re.match(r"^(?:a|an|the)\s", subject, re.I):
         return subject[0].lower() + subject[1:]
     return subject
@@ -323,13 +380,37 @@ def _question_for_fact(fact: ExtractedFact) -> str:
         return f"What is {subject} synonymous with?"
     if fact.relation == "determines":
         return f"What does {subject} determine?"
+    if fact.relation == "involves":
+        return f"What does {subject} involve?"
+    if fact.relation == "consists_of":
+        return f"What does {subject} consist of?"
+    if fact.relation == "measured_by":
+        return f"How is {subject} measured?"
     if fact.relation == "is_defined_as":
-        noun = re.sub(r"^(?:a|an|the)\s+", "", fact.subject, flags=re.I)
+        noun = re.sub(r"^(?:a|an|the)\s+", "", subject, flags=re.I)
         article = "an" if noun[:1].casefold() in "aeiou" else "a"
         return f"What is {article} {noun}?"
     if fact.relation == "are_defined_as":
         return f"What are {subject}?"
     return f"Which description does the passage give for {subject}?"
+
+
+def _question_type(relation: str) -> str:
+    if relation in {"means", "refers_to", "synonymous_with", "is_defined_as", "are_defined_as"}:
+        return "definition"
+    if relation in {"uses", "operates_at"}:
+        return "application"
+    if relation in {"determines", "involves", "consists_of", "measured_by"}:
+        return "relationship"
+    return "concept"
+
+
+def _question_difficulty(relation: str) -> str:
+    if relation in {"means", "refers_to", "synonymous_with", "is_defined_as", "are_defined_as"}:
+        return "easy"
+    if relation in {"determines", "consists_of", "measured_by"}:
+        return "hard"
+    return "medium"
 
 
 def _distractors_for_fact(fact: ExtractedFact, facts: list[ExtractedFact], passage: str) -> list[str]:
@@ -342,12 +423,14 @@ def _distractors_for_fact(fact: ExtractedFact, facts: list[ExtractedFact], passa
         term in passage.casefold() for term in ("network", "protocol", "data", "communication")
     ):
         candidates.extend(DEFINITION_DISTRACTORS)
-    if fact.relation == "determines" and any(term in passage.casefold() for term in ("protocol", "data communication")):
+    if fact.relation in {"determines", "involves", "consists_of", "measured_by"} and any(
+        term in passage.casefold() for term in ("protocol", "data communication", "network")
+    ):
         candidates.extend((
-            "which devices are connected to the network",
-            "the physical medium used for transmission",
-            "the number of users on the network",
-            "how network devices are powered",
+            "delay and throughput",
+            "availability and recovery time",
+            "syntax, semantics, and timing",
+            "requests and replies",
         ))
     unique: list[str] = []
     for candidate in candidates:
@@ -368,16 +451,23 @@ class LLMProvider(ABC):
 class LocalProvider(LLMProvider):
     def generate(self, request: GenerationInput) -> dict[str, object]:
         generated: list[dict[str, object]] = []
-        rejected_question_match = re.search(
-            r"Rejected question:\s*(.+?)(?:\n|$)",
-            request.repair_feedback or "",
-            re.I,
-        )
-        rejected_question = rejected_question_match.group(1).strip().casefold() if rejected_question_match else ""
+        distractor_passages = request.distractor_context or request.context
+        distractor_facts = [
+            fact for source_passage in distractor_passages for fact in extract_facts(source_passage.text)
+        ]
         for passage in request.context:
             facts = extract_facts(passage.text)
+            rejected_question = re.search(
+                r"Rejected question:\s*(.*?)(?:\.\s*Reason:|$)",
+                request.repair_feedback or "",
+                re.I | re.S,
+            )
+            rejected_text = rejected_question.group(1).strip().casefold() if rejected_question else ""
             for fact in facts:
-                distractors = _distractors_for_fact(fact, facts, passage.text)
+                question_difficulty = _question_difficulty(fact.relation)
+                if request.difficulty not in {"mixed", question_difficulty}:
+                    continue
+                distractors = _distractors_for_fact(fact, distractor_facts, passage.text)
                 if len(distractors) < 3:
                     continue
                 seed = hashlib.sha256(f"{passage.text}:{fact.subject}".encode()).digest()
@@ -385,7 +475,7 @@ class LocalProvider(LLMProvider):
                 options = [fact.answer, *distractors[:3]]
                 options.sort(key=lambda option: hashlib.sha256(seed + option.casefold().encode()).digest())
                 question_text = _question_for_fact(fact)
-                if question_text.casefold() == rejected_question:
+                if question_text.casefold() == rejected_text:
                     continue
                 source = SourceEvidence(
                     document_id=passage.document_id,
@@ -401,6 +491,9 @@ class LocalProvider(LLMProvider):
                     "refers_to": "refers to",
                     "synonymous_with": "is synonymous with",
                     "determines": "determines",
+                    "involves": "involves",
+                    "consists_of": "consists of",
+                    "measured_by": "is measured in terms of",
                     "is_defined_as": "is",
                     "are_defined_as": "are",
                 }[fact.relation]
@@ -409,11 +502,10 @@ class LocalProvider(LLMProvider):
                     options=options,
                     answer=fact.answer,
                     explanation=(
-                        f"The passage states that {fact.subject} {relation_phrase} {fact.answer}."
+                        f"The passage states that {_display_subject(fact.subject)} {relation_phrase} {fact.answer}."
                     ),
-                    difficulty="easy" if fact.relation in {
-                        "means", "refers_to", "synonymous_with", "is_defined_as", "are_defined_as",
-                    } else "medium",
+                    difficulty=question_difficulty,
+                    question_type=_question_type(fact.relation),
                     evidence=source,
                 ).model_dump())
                 if len(generated) >= request.item_count:
@@ -441,6 +533,9 @@ class LocalProvider(LLMProvider):
             return VerificationOutput(verified=False, confidence=0.0, explanation="MCQ verification requires a source passage and exactly four options.")
         if source.text not in request.evidence:
             return VerificationOutput(verified=False, confidence=0.0, explanation="The cited source passage is missing from verification input.")
+        document_facts = [
+            fact for passage_text in request.evidence for fact in extract_facts(passage_text)
+        ]
         facts = extract_facts(source.text)
         target = next(
             (fact for fact in facts
@@ -451,7 +546,7 @@ class LocalProvider(LLMProvider):
         if target is None:
             return VerificationOutput(verified=False, confidence=0.0, explanation="The proposed answer is not entailed by an extracted fact in the cited passage.")
         supported_options = {
-            fact.answer.casefold() for fact in facts
+            fact.answer.casefold() for fact in document_facts
             if fact.subject.casefold() == target.subject.casefold()
             and fact.relation == target.relation
             and any(fact.answer.casefold() == option.casefold() for option in request.options)
