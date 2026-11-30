@@ -130,3 +130,13 @@ def test_generation_job_publishes_only_source_verified_mcqs():
             assert question["evidence"]["page_number"] == 1
             assert question["evidence"]["end_char"] > question["evidence"]["start_char"]
             assert text[question["evidence"]["start_char"]:question["evidence"]["end_char"]] == question["evidence"]["text"]
+        notes = client.get("/documents", headers=headers).json()
+        assert len(notes["items"]) == 1
+        scoped = client.post(
+            "/jobs/generation",
+            headers=headers,
+            json={"prompt": "Quiz this note", "item_count": 2, "document_id": notes["items"][0]["id"]},
+        )
+        assert scoped.status_code == 202
+        scoped_job = client.get(f"/jobs/{scoped.json()['id']}", headers=headers).json()
+        assert len(scoped_job["result"]["questions"]) == 2

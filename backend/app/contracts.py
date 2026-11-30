@@ -28,6 +28,7 @@ class IngestionJobCreate(BaseModel):
 class GenerationJobCreate(BaseModel):
     prompt: str = Field(min_length=1, max_length=4_000)
     item_count: int = Field(default=5, ge=1, le=100)
+    document_id: str | None = Field(default=None, max_length=36)
 
 
 class VerificationJobCreate(BaseModel):
@@ -166,3 +167,14 @@ class JobPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class DocumentSummary(BaseModel):
+    id: str
+    name: str | None = None
+    preview: str
+    created_at: datetime
+
+
+class DocumentPage(BaseModel):
+    items: list[DocumentSummary]

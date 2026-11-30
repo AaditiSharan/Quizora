@@ -156,8 +156,12 @@ def run_job(job_id: str) -> None:
             result = {"document_id": document_id, "deduplicated": deduplicated, "spans": count}
         elif kind == "generation":
             ensure_indexed(owner_id)
-            retrieved = VECTOR_STORE.search(owner_id, payload.get("prompt", ""), top_k=20)
-            passages = [SourcePassage.model_validate({key: value for key, value in item.items() if key != "score"}) for item in retrieved]
+            document_id = payload.get("document_id")
+            if document_id:
+                passages = VECTOR_STORE.passages_for(owner_id, document_id)[:20]
+            else:
+                retrieved = VECTOR_STORE.search(owner_id, payload.get("prompt", ""), top_k=20)
+                passages = [SourcePassage.model_validate({key: value for key, value in item.items() if key != "score"}) for item in retrieved]
             result = _generate_verified(
                 payload.get("prompt", ""),
                 passages,

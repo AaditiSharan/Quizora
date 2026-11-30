@@ -162,6 +162,9 @@ class VectorStore(ABC):
     @abstractmethod
     def search(self, owner_id: str, query: str, top_k: int = 5) -> list[dict[str, object]]: ...
 
+    @abstractmethod
+    def passages_for(self, owner_id: str, document_id: str) -> list[SourcePassage]: ...
+
 
 class NumpyVectorStore(VectorStore):
     def __init__(self) -> None:
@@ -207,6 +210,14 @@ class NumpyVectorStore(VectorStore):
             {**passage.model_dump(), "score": score}
             for passage, score in rows[:top_k]
         ]
+
+    def passages_for(self, owner_id: str, document_id: str) -> list[SourcePassage]:
+        with self._lock:
+            return [
+                passage
+                for user, doc_id, passage, _vector in self._records
+                if user == owner_id and doc_id == document_id
+            ]
 
 
 @dataclass(frozen=True)

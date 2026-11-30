@@ -16,11 +16,11 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from .contracts import (
-    BenchmarkJobCreate, GenerationJobCreate, IngestionJobCreate, JobPage,
-    JobResponse, VerificationJobCreate,
+    BenchmarkJobCreate, DocumentPage, DocumentSummary, GenerationJobCreate,
+    IngestionJobCreate, JobPage, JobResponse, VerificationJobCreate,
 )
 from .database import SessionLocal, initialize_database
-from .models import Job
+from .models import Document, Job
 from .services import create_job, run_job
 from .settings import ADMIN_API_KEY, CORS_ORIGINS, MAX_CONCURRENT_JOBS
 from .inference import clean_pdf_pages
@@ -179,6 +179,7 @@ def create_generation(body: GenerationJobCreate, background_tasks: BackgroundTas
         raise HTTPException(422, "prompt must contain non-whitespace characters")
     return schedule_job(background_tasks, "generation", owner, {
         "prompt": body.prompt, "item_count": body.item_count,
+        "document_id": body.document_id,
         "token_cost": max(1, len(body.prompt) // 4),
     })
 
@@ -212,6 +213,23 @@ def list_jobs(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)
     total = db.scalar(select(func.count()).select_from(Job).where(Job.owner_id == owner)) or 0
     jobs = db.scalars(select(Job).where(Job.owner_id == owner).order_by(Job.created_at.desc()).limit(limit).offset(offset)).all()
     return JobPage(items=[to_response(job) for job in jobs], total=total, limit=limit, offset=offset)
+
+
+@app.get("/documents", response_model=DocumentPage)
+def list_documents(owner: str = Depends(owner_id), db: Session = Depends(get_db)):
+    documents = db.scalars(
+        select(Document).where(Document.owner_id == owner).order_by(Document.created_at.desc())
+    ).all()
+    items = []
+    for document in documents:
+        preview = " ".join(document.text.replace("\f", " ").split())
+        items.append(DocumentSummary(
+            id=document.id,
+            name=document.name,
+            preview=preview[:180],
+            created_at=document.created_at,
+        ))
+    return DocumentPage(items=items)
 
 
 @app.get("/healthz")
