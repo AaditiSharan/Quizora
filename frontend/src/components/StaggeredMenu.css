@@ -1,0 +1,228 @@
+.staggered-menu {
+  --menu-panel-width: min(360px, calc(100vw - 20px));
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 1000;
+  pointer-events: none;
+}
+
+.staggered-menu--fixed {
+  position: fixed;
+}
+
+.staggered-menu--right {
+  inset-inline: auto 0;
+}
+
+.staggered-menu__toggle {
+  position: fixed;
+  z-index: 4;
+  top: 13px;
+  left: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 42px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--menu-toggle-color);
+  font: 800 18px Manrope, sans-serif;
+  letter-spacing: -.7px;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color .16s ease, background-color .16s ease, border-color .16s ease;
+}
+
+.staggered-menu__toggle-logo {
+  display: block;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  object-fit: contain;
+}
+
+.staggered-menu__toggle:hover {
+  border-color: transparent;
+  background: #faf7f2;
+}
+
+.staggered-menu__toggle[aria-expanded="true"] {
+  width: 42px;
+  padding: 5px;
+  border-color: #dce1e6;
+  background: #fff;
+  box-shadow: 0 2px 8px #18202f0d;
+}
+
+.staggered-menu__toggle:focus-visible,
+.staggered-menu__item:focus-visible {
+  outline: 3px solid #fb6c0066;
+  outline-offset: 3px;
+}
+
+.staggered-menu--right .staggered-menu__toggle {
+  right: 20px;
+  left: auto;
+}
+
+.staggered-menu__backdrop {
+  position: fixed;
+  z-index: 1;
+  inset: 0;
+  visibility: hidden;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: rgb(24 32 47 / 26%);
+  opacity: 0;
+  pointer-events: auto;
+}
+
+.staggered-menu__panel {
+  position: fixed;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  visibility: hidden;
+  width: var(--menu-panel-width);
+  padding: 0 26px 28px;
+  overflow-y: auto;
+  border-right: 1px solid #dce1e6;
+  background: #fff;
+  box-shadow: 12px 0 38px rgb(24 32 47 / 10%);
+  color: #18202f;
+  pointer-events: auto;
+}
+
+.staggered-menu--right .staggered-menu__panel {
+  right: 0;
+  left: auto;
+  border-right: 0;
+  border-left: 1px solid #dce1e6;
+}
+
+.staggered-menu__panel::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--menu-color-dark), var(--menu-color-muted), var(--menu-color-accent));
+  content: '';
+}
+
+.staggered-menu__panel-header {
+  display: flex;
+  align-items: center;
+  min-height: 86px;
+  padding-left: 72px;
+}
+
+.staggered-menu__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #18202f;
+  font: 800 20px Manrope, sans-serif;
+  letter-spacing: -.8px;
+  text-decoration: none;
+}
+
+.staggered-menu__brand-logo {
+  display: block;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  object-fit: contain;
+}
+
+.staggered-menu__items {
+  display: grid;
+  gap: 7px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.staggered-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 58px;
+  padding: 13px 15px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #18202f;
+  text-align: left;
+  font: 600 15px 'DM Sans', sans-serif;
+  cursor: pointer;
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease;
+}
+
+.staggered-menu__item:hover {
+  border-color: #dce1e6;
+  background: #faf7f2;
+}
+
+.staggered-menu__item.is-active {
+  border-color: #fb6c0030;
+  background: #fff3eb;
+  color: #18202f;
+}
+
+.staggered-menu__number {
+  min-width: 24px;
+  color: var(--menu-color-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .06em;
+}
+
+.staggered-menu__item.is-active .staggered-menu__number {
+  color: var(--menu-accent);
+}
+
+@media (max-width: 680px) {
+  .staggered-menu__toggle {
+    top: 7px;
+    left: 10px;
+    min-height: 40px;
+    gap: 6px;
+    padding: 4px 6px;
+    font-size: 17px;
+  }
+
+  .staggered-menu__toggle-logo {
+    width: 24px;
+    height: 24px;
+  }
+
+  .staggered-menu--right .staggered-menu__toggle {
+    right: 10px;
+    left: auto;
+  }
+
+  .staggered-menu__panel {
+    padding: 0 19px 24px;
+  }
+
+  .staggered-menu__panel-header {
+    min-height: 76px;
+    padding-left: 68px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .staggered-menu__toggle,
+  .staggered-menu__item {
+    transition: none;
+  }
+}

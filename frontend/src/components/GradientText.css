@@ -1,0 +1,31 @@
+.gradient-text {
+  color: transparent;
+  background-clip: text;
+  -webkit-background-clip: text;
+  background-size: 250% 100%;
+  background-position: 0 50%;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  filter: drop-shadow(0 1px 8px rgba(251, 108, 0, var(--gradient-glow)));
+}
+
+.gradient-text--flow {
+  animation: gradient-text-flow var(--gradient-duration) ease-in-out infinite;
+}
+
+@keyframes gradient-text-flow {
+  0%, 100% {
+    background-position: 0 50%;
+  }
+
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gradient-text--flow {
+    animation: none;
+    background-position: 50% 50%;
+  }
+}

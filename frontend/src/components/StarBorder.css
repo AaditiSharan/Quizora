@@ -1,0 +1,69 @@
+@property --star-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.star-border {
+  position: relative;
+  display: block;
+  width: 100%;
+  isolation: isolate;
+  padding: var(--star-thickness);
+  border-radius: var(--star-radius);
+  background: var(--star-border-color);
+  color: var(--star-text-color);
+}
+
+.star-border__trail {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  padding: var(--star-thickness);
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--star-angle),
+    transparent 0deg,
+    transparent calc(360deg * (1 - var(--star-trail-length))),
+    var(--star-trail-color) calc(360deg * (1 - var(--star-trail-length)) + 8deg),
+    var(--star-color) 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0.75;
+  pointer-events: none;
+  animation: star-border-orbit var(--star-duration) linear infinite;
+  animation-direction: var(--star-direction);
+  filter: drop-shadow(0 0 5px rgba(251, 108, 0, calc(var(--star-glow) * 0.35)));
+}
+
+.star-border__content {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border-radius: calc(var(--star-radius) - var(--star-thickness));
+  background: var(--star-background);
+  color: var(--star-text-color);
+}
+
+.star-border--hover-brighten:hover > .star-border__trail {
+  opacity: 1;
+  filter: brightness(1.12) drop-shadow(0 0 7px rgba(251, 108, 0, calc(var(--star-glow) * 0.5)));
+}
+
+@keyframes star-border-orbit {
+  to {
+    --star-angle: 1turn;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .star-border__trail {
+    animation: none;
+    opacity: 0.35;
+  }
+}
