@@ -189,12 +189,3 @@ class DocumentSummary(BaseModel):
 
 class DocumentPage(BaseModel):
     items: list[DocumentSummary]
-
-
-class SummaryRequest(BaseModel):
-    document_id: str = Field(min_length=1, max_length=36)
-
-
-class ChatRequest(BaseModel):
-    document_id: str = Field(min_length=1, max_length=36)
-    question: str = Field(min_length=1, max_length=4000)

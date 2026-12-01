@@ -16,7 +16,7 @@ from .contracts import (
     VerificationInput,
     VerificationOutput,
 )
-from .settings import GEMINI_API_KEY, GEMINI_MODEL, LLM_PROVIDER, LLM_TIMEOUT_SECONDS
+from .settings import LLM_PROVIDER, LLM_TIMEOUT_SECONDS
 
 WORD = re.compile(r"[a-z0-9]+", re.I)
 PAGE_NUMBER = re.compile(r"^(?:page\s*)?\d+(?:\s*(?:of|/)\s*\d+)?$", re.I)
@@ -566,9 +566,8 @@ class LocalProvider(LLMProvider):
 
 class ProviderWithCache(LLMProvider):
     """Provider facade with bounded timeout, retry/backoff/jitter and an in-memory response cache."""
-    def __init__(self, provider: LLMProvider, fallback: LLMProvider | None = None) -> None:
+    def __init__(self, provider: LLMProvider) -> None:
         self.provider = provider
-        self.fallback = fallback
         self.cache: dict[str, object] = {}
         self.lock = threading.Lock()
 
@@ -594,56 +593,15 @@ class ProviderWithCache(LLMProvider):
 
     def generate(self, request: GenerationInput) -> dict[str, object]:
         key = hashlib.sha256(request.model_dump_json().encode()).hexdigest()
-        try:
-            return self._call(key, lambda: self.provider.generate(request))
-        except Exception:
-            if self.fallback is None:
-                raise
-            logging.getLogger("quizora").warning("gemini_generation_failed_using_local_fallback")
-            return self.fallback.generate(request)
+        return self._call(key, lambda: self.provider.generate(request))
 
     def verify(self, request: VerificationInput) -> VerificationOutput:
         key = hashlib.sha256(request.model_dump_json().encode()).hexdigest()
-        try:
-            return self._call(key, lambda: self.provider.verify(request))
-        except Exception:
-            if self.fallback is None:
-                raise
-            logging.getLogger("quizora").warning("gemini_verification_failed_using_local_fallback")
-            return self.fallback.verify(request)
+        return self._call(key, lambda: self.provider.verify(request))
 
 
 VECTOR_STORE = NumpyVectorStore()
-
-_selected_provider: LLMProvider
-_gemini_provider = None
-if LLM_PROVIDER in {"gemini", "google"}:
-    if GEMINI_API_KEY:
-        try:
-            from .gemini_provider import GeminiProvider
-            _gemini_provider = GeminiProvider(GEMINI_API_KEY, GEMINI_MODEL, LLM_TIMEOUT_SECONDS)
-            _selected_provider = _gemini_provider
-        except Exception as exc:
-            logging.getLogger("quizora").warning(
-                "gemini_initialization_failed_falling_back_to_local",
-                extra={"error": str(exc)[:500]},
-            )
-            _selected_provider = LocalProvider()
-    else:
-        logging.getLogger("quizora").warning("gemini_api_key_missing_falling_back_to_local")
-        _selected_provider = LocalProvider()
-elif LLM_PROVIDER in {"mock", "local"}:
-    _selected_provider = LocalProvider()
-else:
-    logging.getLogger("quizora").warning(
-        "unsupported_llm_provider_falling_back_to_local",
-        extra={"configured_provider": LLM_PROVIDER},
-    )
-    _selected_provider = LocalProvider()
-
-_local_provider = LocalProvider()
-if _selected_provider is _local_provider:
-    PROVIDER = ProviderWithCache(_selected_provider)
-else:
-    PROVIDER = ProviderWithCache(_selected_provider, fallback=_local_provider)
-GEMINI_PROVIDER = _gemini_provider
+if LLM_PROVIDER not in {"mock", "local"}:
+    logging.getLogger("quizora").warning("unsupported_llm_provider_falling_back_to_local", extra={"configured_provider": LLM_PROVIDER})
+_selected_provider: LLMProvider = LocalProvider()
+PROVIDER = ProviderWithCache(_selected_provider)

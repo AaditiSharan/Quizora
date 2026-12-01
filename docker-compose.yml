@@ -6,10 +6,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:-sqlite:////data/quizora.db}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-local-admin-change-me}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:80}
-      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
-      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-20}
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
       MAX_CONCURRENT_JOBS: ${MAX_CONCURRENT_JOBS:-2}
     volumes:
       - quizora-data:/data

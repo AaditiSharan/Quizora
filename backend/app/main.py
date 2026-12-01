@@ -18,13 +18,12 @@ from sqlalchemy.orm import Session
 from .contracts import (
     BenchmarkJobCreate, GenerationJobCreate, IngestionJobCreate, JobPage,
     JobResponse, VerificationJobCreate, DocumentPage, DocumentSummary,
-    SummaryRequest, ChatRequest,
 )
 from .database import SessionLocal, initialize_database
 from .models import Document, Job
 from .services import create_job, run_job
 from .settings import ADMIN_API_KEY, CORS_ORIGINS, MAX_CONCURRENT_JOBS
-from .inference import clean_pdf_pages, GEMINI_PROVIDER
+from .inference import clean_pdf_pages
 from pypdf import PdfReader
 from io import BytesIO
 
@@ -67,10 +66,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
     allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1):\d+$",
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_methods=["*"],
     allow_headers=["Content-Type", "X-User-ID", "X-Admin-Key", "X-Request-ID"],
-    expose_headers=["X-Request-ID"],
-    allow_credentials=False,
 )
 
 
@@ -162,15 +159,8 @@ async def upload_ingestion(
     try:
         reader = PdfReader(BytesIO(content))
         text = clean_pdf_pages([page.extract_text() or "" for page in reader.pages])
-    except Exception:
-        text = ""
-    if not text.strip():
-        if GEMINI_PROVIDER is None:
-            raise HTTPException(422, "PDF contains no extractable text and Gemini is not configured")
-        try:
-            text = GEMINI_PROVIDER.extract_media_text(content, "application/pdf")
-        except RuntimeError as exc:
-            raise HTTPException(502, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(422, "could not extract text from PDF") from exc
     if not text.strip():
         raise HTTPException(422, "PDF contains no extractable text")
     return schedule_job(background_tasks, "ingestion", owner, {
@@ -236,7 +226,7 @@ def list_jobs(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)
     return JobPage(items=[to_response(job) for job in jobs], total=total, limit=limit, offset=offset)
 
 
-@app.get("/documents", response_model=list[DocumentSummary])
+@app.get("/documents", response_model=DocumentPage)
 def list_documents(owner: str = Depends(owner_id), db: Session = Depends(get_db)):
     documents = db.scalars(
         select(Document).where(Document.owner_id == owner).order_by(Document.created_at.desc())
@@ -250,7 +240,7 @@ def list_documents(owner: str = Depends(owner_id), db: Session = Depends(get_db)
             preview=preview[:180],
             created_at=document.created_at,
         ))
-    return items
+    return DocumentPage(items=items)
 
 
 @app.get("/healthz")
@@ -290,61 +280,3 @@ def metrics(x_admin_key: str | None = Header(default=None, alias="X-Admin-Key"),
         "# TYPE quizora_jobs_active gauge\n"
         f"quizora_jobs_active {active}\n"
     )
-
-
-@app.post("/documents/{document_id}/summarize")
-def summarize_document(document_id: str, owner: str = Depends(owner_id), db: Session = Depends(get_db)):
-    document = db.scalar(select(Document).where(Document.id == document_id, Document.owner_id == owner))
-    if not document:
-        raise HTTPException(404, "document not found")
-    if GEMINI_PROVIDER is None:
-        raise HTTPException(503, "Gemini is not configured")
-    try:
-        return GEMINI_PROVIDER.summarize(document.text)
-    except RuntimeError as exc:
-        raise HTTPException(502, str(exc)) from exc
-
-
-@app.post("/documents/{document_id}/chat")
-def chat_with_document(document_id: str, body: ChatRequest, owner: str = Depends(owner_id), db: Session = Depends(get_db)):
-    if body.document_id != document_id:
-        raise HTTPException(422, "document_id in the path and body must match")
-    document = db.scalar(select(Document).where(Document.id == document_id, Document.owner_id == owner))
-    if not document:
-        raise HTTPException(404, "document not found")
-    if GEMINI_PROVIDER is None:
-        raise HTTPException(503, "Gemini is not configured")
-    try:
-        return GEMINI_PROVIDER.answer_doubt(body.question, document.text)
-    except RuntimeError as exc:
-        raise HTTPException(502, str(exc)) from exc
-
-
-@app.post("/documents/image", status_code=202)
-async def upload_handwritten_image(
-    background_tasks: BackgroundTasks,
-    file: UploadFile = File(...),
-    owner: str = Depends(owner_id),
-):
-    if not file.filename:
-        raise HTTPException(422, "image filename is required")
-    content = await file.read()
-    if not content:
-        raise HTTPException(422, "image file is empty")
-    if len(content) > 25 * 1024 * 1024:
-        raise HTTPException(413, "image exceeds the 25 MB upload limit")
-    mime_type = file.content_type or "application/octet-stream"
-    if mime_type not in {"image/png", "image/jpeg", "image/webp", "image/heic", "image/heif"}:
-        raise HTTPException(422, "only PNG, JPEG, WEBP, HEIC, or HEIF images are supported")
-    if GEMINI_PROVIDER is None:
-        raise HTTPException(503, "Gemini is not configured")
-    try:
-        text = GEMINI_PROVIDER.extract_media_text(content, mime_type)
-    except RuntimeError as exc:
-        raise HTTPException(502, str(exc)) from exc
-    if not text.strip():
-        raise HTTPException(422, "no readable text was found in the image")
-    return schedule_job(background_tasks, "ingestion", owner, {
-        "text": text,
-        "document_name": file.filename.replace("\\", "/").rsplit("/", 1)[-1],
-    })
