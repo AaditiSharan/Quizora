@@ -117,6 +117,16 @@ export default function App() {
         const data = await response.json()
         if (!response.ok) throw new Error(data.detail ?? 'Could not ingest the PDF.')
         setPendingUploadJobId(data.id)
+        const uploadJob = await waitForJob(data.id)
+        if (uploadJob.status === 'failed') {
+          throw new Error(uploadJob.error || 'Could not process the PDF.')
+        }
+        const documentId = uploadJob.result?.document_id
+        if (typeof documentId !== 'string') {
+          throw new Error('PDF processing completed without creating a document.')
+        }
+        setSelectedDocumentId(documentId)
+        setPendingUploadJobId('')
         setTab('create')
         await refresh()
       } catch (reason) {
@@ -228,40 +238,74 @@ function QuizPage({ title, questions, loading, error, requestedCount, publishedC
   onBack: () => void
 }) {
   const [index, setIndex] = useState(0)
+  const [finished, setFinished] = useState(false)
   const [picks, setPicks] = useState<Record<number, string>>({})
+  const score = questions.reduce((total, item, questionIndex) => total + (picks[questionIndex] === item.answer ? 1 : 0), 0)
   const question = questions[index]
   const picked = question ? picks[index] : undefined
   const answered = Boolean(picked)
 
-  useEffect(() => { setIndex(0); setPicks({}) }, [questions])
+  useEffect(() => { setIndex(0); setPicks({}); setFinished(false) }, [questions])
 
   return <div className="quiz-page">
     <header className="quiz-top">
       <button className="back-link" onClick={onBack}><ArrowLeft size={16}/> Back</button>
       <strong>{title}</strong>
-      <span>{questions.length ? `${index + 1} / ${questions.length}` : 'Quiz'}</span>
+      <div className="quiz-header-meta">
+        {Object.keys(picks).length > 0 && <span className="quiz-score">Score {score}/{Object.keys(picks).length}</span>}
+        <span>{questions.length ? `${index + 1} / ${questions.length}` : 'Quiz'}</span>
+      </div>
     </header>
     <main className="quiz-stage">
       {loading && <div className="flashcard loading-card"><LoaderCircle className="spin" size={28}/><h2>Building your quiz</h2><p>Reading the selected PDF and checking source evidence.</p></div>}
       {!loading && error && <div className="flashcard"><h2>Could not make a quiz</h2><p className="quiz-error">{error}</p><button className="button primary inline" onClick={onBack}>Back to notes</button></div>}
-      {!loading && !error && question && <article className="flashcard">
+      {!loading && !error && finished && <section className="quiz-review">
+        <div className="review-heading">
+          <span className="question-kicker">Quiz complete</span>
+          <h1>Review your answers</h1>
+          <div className="review-score"><strong>{score}</strong><span>out of {questions.length} correct</span></div>
+        </div>
+        <div className="review-list">
+          {questions.map((item, reviewIndex) => {
+            const userAnswer = picks[reviewIndex]
+            const isCorrect = userAnswer === item.answer
+            return <article className="review-card" key={`${item.question}-${reviewIndex}`}>
+              <div className="review-card-heading">
+                <span className={`review-status ${isCorrect ? 'correct' : 'wrong'}`}>{isCorrect ? 'Correct' : 'Incorrect'}</span>
+                <span>Question {reviewIndex + 1}</span>
+              </div>
+              <h2>{item.question}</h2>
+              <p><strong>Your answer:</strong> <span className={isCorrect ? 'text-correct' : 'text-wrong'}>{userAnswer || 'Not answered'}</span></p>
+              <p><strong>Correct answer:</strong> <span className="text-correct">{item.answer}</span></p>
+              {item.explanation && <div className="review-explanation"><strong>Explanation</strong><p>{item.explanation}</p></div>}
+              {item.evidence?.text && <blockquote>Source: {item.evidence.text}{item.evidence.page_number ? ` — page ${item.evidence.page_number}` : ''}</blockquote>}
+            </article>
+          })}
+        </div>
+        <div className="review-actions"><button className="button secondary inline" onClick={onBack}><ArrowLeft size={15}/> Back to study studio</button></div>
+      </section>}
+      {!loading && !error && !finished && question && <article className="flashcard">
         {publishedCount < requestedCount && <p className="partial-result">Only {publishedCount} source-verified questions could be generated from this PDF.</p>}
         <p className="question-kicker">Question {index + 1}</p>
         <h2>{question.question}</h2>
-        <div className="choices">{question.options.map(option => {
+        <div className="quiz-progress" aria-label={`Question ${index + 1} of ${questions.length}`}><span style={{ width: `${((index + 1) / questions.length) * 100}%` }}/></div>
+        <div className="choices">{question.options.map((option, optionIndex) => {
           const isPick = picked === option
           const isCorrect = option === question.answer
           const tone = answered && isCorrect ? 'correct' : answered && isPick ? 'wrong' : ''
-          return <button key={option} className={`choice ${tone}`} disabled={answered} onClick={() => setPicks(current => ({ ...current, [index]: option }))}><span>{option}</span>{answered && isCorrect && <Check size={18}/>}</button>
+          return <button key={option} className={`choice ${tone}`} disabled={answered} onClick={() => setPicks(current => ({ ...current, [index]: option }))}><span className="choice-letter">{String.fromCharCode(65 + optionIndex)}</span><span className="choice-text">{option}</span>{answered && isCorrect && <Check size={18}/>}</button>
         })}</div>
-        {answered && <div className="answer-panel">
+        {answered && <div className={`answer-panel ${picked === question.answer ? 'answer-correct' : 'answer-wrong'}`}>
+          <p className="answer-status"><strong>{picked === question.answer ? 'Correct!' : 'Not quite.'}</strong></p>
           <p><strong>Correct answer:</strong> {question.answer}</p>
           {question.explanation && <p>{question.explanation}</p>}
           {question.evidence?.text && <blockquote>From your notes{question.evidence.page_number ? `, page ${question.evidence.page_number}` : ''}: {question.evidence.text}</blockquote>}
         </div>}
         <div className="quiz-nav">
           <button className="button secondary inline" disabled={index === 0} onClick={() => setIndex(index - 1)}><ArrowLeft size={15}/> Previous</button>
-          <button className="button primary inline" disabled={index >= questions.length - 1} onClick={() => setIndex(index + 1)}>Next <ArrowRight size={15}/></button>
+          {index < questions.length - 1
+            ? <button className="button primary inline" onClick={() => setIndex(index + 1)}>Next <ArrowRight size={15}/></button>
+            : <button className="button primary inline" onClick={() => setFinished(true)}>Finish <Check size={15}/></button>}
         </div>
       </article>}
     </main>

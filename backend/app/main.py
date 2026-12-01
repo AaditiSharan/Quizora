@@ -226,7 +226,7 @@ def list_jobs(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)
     return JobPage(items=[to_response(job) for job in jobs], total=total, limit=limit, offset=offset)
 
 
-@app.get("/documents", response_model=DocumentPage)
+@app.get("/documents", response_model=list[DocumentSummary])
 def list_documents(owner: str = Depends(owner_id), db: Session = Depends(get_db)):
     documents = db.scalars(
         select(Document).where(Document.owner_id == owner).order_by(Document.created_at.desc())
@@ -240,7 +240,7 @@ def list_documents(owner: str = Depends(owner_id), db: Session = Depends(get_db)
             preview=preview[:180],
             created_at=document.created_at,
         ))
-    return DocumentPage(items=items)
+    return items
 
 
 @app.get("/healthz")
